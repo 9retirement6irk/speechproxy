@@ -1,0 +1,48 @@
+# OpenVINO Model Server's Kokoro and Whisper, with speechproxy in front of both.
+# Apps use the same two ports as before; the model servers themselves are not published.
+
+x-ovms: &ovms
+  image: openvino/model_server:latest-gpu
+  restart: "no"
+  mem_limit: 6g
+  # Root inside the container, so the server can write models and its compile cache.
+  user: "0:0"
+  environment:
+    - API_KEY=${OVMS_API_KEY}
+  volumes:
+    - ovms-models:/models
+  # Both devices, so each service's device can be NPU, GPU or CPU from the .env alone.
+  devices: ["/dev/accel:/dev/accel", "/dev/dri:/dev/dri"]
+  group_add: ["${RENDER_GID}"]
+
+services:
+  ovms-tts:
+    <<: *ovms
+    container_name: ovms-tts
+    command: >
+      --rest_port 8000 --model_repository_path /models --cache_dir /models/.ov_cache
+      --source_model ${TTS_SOURCE} --model_name ${TTS_NAME} --target_device ${TTS_DEVICE}
+
+  ovms-stt:
+    <<: *ovms
+    container_name: ovms-stt
+    command: >
+      --rest_port 8000 --model_repository_path /models --cache_dir /models/.ov_cache
+      --source_model ${STT_SOURCE} --model_name ${STT_NAME} --target_device ${STT_DEVICE}
+
+  speechproxy:
+    image: ghcr.io/9retirement6irk/speechproxy:latest
+    container_name: speechproxy
+    restart: "no"
+    mem_limit: 512m
+    depends_on: [ovms-tts, ovms-stt]
+    ports:
+      - "${BIND_IP}:${TTS_PORT}:8000"
+      - "${BIND_IP}:${STT_PORT}:8000"
+    environment:
+      - TTS_UPSTREAM=http://ovms-tts:8000
+      - STT_UPSTREAM=http://ovms-stt:8000
+      - API_KEY=${OVMS_API_KEY}
+
+volumes:
+  ovms-models:
