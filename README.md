@@ -51,7 +51,9 @@ Model Server with speechproxy in front of both.
 It is one file, `proxy.py`, using only Python's standard library and the `ffmpeg` command.
 
 ```bash
-python -m unittest -v     # needs ffmpeg
+python -m unittest -v                # needs ffmpeg
+docker build --target test .         # the same tests, inside the image
 ```
 
-The image is built and pushed to GitHub's container registry on every push to `main`.
+Every push to `main` runs the tests inside the image, then builds it and pushes it to GitHub's
+container registry.
