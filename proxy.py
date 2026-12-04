@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -141,17 +142,27 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format, *args):
-        # Method, path and status only: never headers, text or audio.
-        print(self.command, self.path.split("?")[0], args[1] if len(args) > 1 else "", flush=True)
+        # Method, path, status and how long it took only: never headers, text or audio.
+        took = "%.1fs" % (time.monotonic() - getattr(self, "started", time.monotonic()))
+        print(self.command, self.path.split("?")[0], args[1] if len(args) > 1 else "", took, flush=True)
+
+    def parse_request(self):
+        self.started = time.monotonic()
+        return super().parse_request()
 
     def reply(self, status, body, content_type="application/json"):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The app hung up before the answer was ready, usually because it stopped waiting.
+            self.close_connection = True
+            print(self.command, self.path.split("?")[0], "the app hung up before the answer was sent", flush=True)
 
     def allowed(self):
         if not API_KEY or self.headers.get("Authorization", "") == "Bearer " + API_KEY:
